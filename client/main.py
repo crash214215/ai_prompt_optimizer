@@ -16,6 +16,10 @@ def main():
     
     app = QApplication(sys.argv)
     
+    # 保存窗口引用，避免被垃圾回收
+    main_window_ref = None
+    login_window_ref = None
+    
     try:
         # 创建API客户端
         server_url = get_server_url()
@@ -24,38 +28,63 @@ def main():
         # 定义显示登录窗口的函数（需要在前面定义，以便被回调使用）
         def show_login_window():
             """显示登录窗口"""
-            login_window = LoginWindow(api_client)
+            nonlocal login_window_ref
+            login_window_ref = LoginWindow(api_client)
             
             def on_login_success(token):
                 """登录成功回调"""
+                nonlocal main_window_ref, login_window_ref
+                # 保存登录窗口引用到局部变量，避免在异常处理中访问未赋值的变量
+                current_login_window = login_window_ref
                 try:
                     set_token(token)
-                    login_window.close()
+                    api_client.set_token(token)  # 确保API客户端使用新token
+                    if current_login_window:
+                        current_login_window.close()
+                    login_window_ref = None  # 释放登录窗口引用
                     show_main_window()
                 except Exception as e:
+                    import traceback
+                    error_msg = f"打开主窗口失败: {str(e)}\n\n{traceback.format_exc()}"
                     from PyQt5.QtWidgets import QMessageBox
                     QMessageBox.critical(
-                        login_window, 
+                        current_login_window if current_login_window else None, 
                         "错误", 
-                        f"打开主窗口失败: {str(e)}\n\n请重试登录"
+                        error_msg
                     )
             
-            login_window.login_success.connect(on_login_success)
-            login_window.show()
+            login_window_ref.login_success.connect(on_login_success)
+            login_window_ref.show()
         
         # 定义显示主窗口的函数
         def show_main_window():
             """显示主窗口"""
-            window = MainWindow(api_client)
-            
-            # 处理退出登录信号
-            def on_logout():
-                """退出登录后显示登录窗口"""
-                window.close()
+            nonlocal main_window_ref
+            try:
+                main_window_ref = MainWindow(api_client)
+                
+                # 处理退出登录信号
+                def on_logout():
+                    """退出登录后显示登录窗口"""
+                    nonlocal main_window_ref
+                    if main_window_ref:
+                        main_window_ref.close()
+                        main_window_ref = None  # 释放主窗口引用
+                    show_login_window()
+                
+                main_window_ref.logout_requested.connect(on_logout)
+                main_window_ref.show()
+            except Exception as e:
+                import traceback
+                error_msg = f"创建主窗口失败: {str(e)}\n\n{traceback.format_exc()}"
+                from PyQt5.QtWidgets import QMessageBox
+                QMessageBox.critical(
+                    None,
+                    "错误",
+                    error_msg
+                )
+                # 如果主窗口创建失败，返回登录窗口
                 show_login_window()
-            
-            window.logout_requested.connect(on_logout)
-            window.show()
         
         # 尝试使用保存的token
         saved_token = get_token()
@@ -77,11 +106,13 @@ def main():
         
         sys.exit(app.exec_())
     except Exception as e:
+        import traceback
+        error_msg = f"应用程序启动失败：\n{str(e)}\n\n{traceback.format_exc()}"
         from PyQt5.QtWidgets import QMessageBox
         QMessageBox.critical(
             None,
             "启动失败",
-            f"应用程序启动失败：\n{str(e)}\n\n请检查配置和网络连接"
+            error_msg
         )
         sys.exit(1)
 

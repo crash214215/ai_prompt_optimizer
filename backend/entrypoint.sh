@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 set -e
 
 # 生成 SECRET_KEY 和 ENCRYPTION_KEY（如未提供）
@@ -62,6 +62,8 @@ PY
 # 建表
 echo "[entrypoint] 创建数据库表..."
 python - <<'PY'
+# 导入所有模型类，确保它们注册到 Base.metadata
+from app.models import User, Group, Template, ModelConfig, History
 from app.database import Base, engine
 Base.metadata.create_all(bind=engine)
 print("建表完成")

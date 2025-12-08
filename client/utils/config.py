@@ -29,7 +29,7 @@ def save_config(config: dict):
 def get_server_url() -> str:
     """获取服务器URL"""
     config = load_config()
-    return config.get("server_url", "http://localhost:8000")
+    return config.get("server_url", "http://111.231.25.213:8000")
 
 def set_server_url(url: str):
     """设置服务器URL"""

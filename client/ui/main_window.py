@@ -46,8 +46,21 @@ class MainWindow(QMainWindow):
         self.is_admin = False  # 是否是管理员
         self._threads = []  # 保存后台线程引用，避免被提前销毁
         self.init_ui()
-        self.check_admin_status()
-        self.load_data()
+        # 延迟加载数据，确保窗口完全初始化后再加载
+        QTimer.singleShot(100, self._delayed_init)
+    
+    def _delayed_init(self):
+        """延迟初始化，在窗口显示后执行"""
+        try:
+            self.check_admin_status()
+            self.load_data()
+        except Exception as e:
+            import traceback
+            QMessageBox.critical(
+                self,
+                "初始化失败",
+                f"初始化主窗口失败: {str(e)}\n\n{traceback.format_exc()}"
+            )
     
     def init_ui(self):
         """初始化UI"""
