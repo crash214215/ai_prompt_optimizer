@@ -1,0 +1,53 @@
+version: "3.9"
+
+services:
+  db:
+    image: mysql:8.0
+    container_name: prompt-db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: 123456
+      MYSQL_DATABASE: prompt_optimizer
+      MYSQL_USER: prompt_user
+      MYSQL_PASSWORD: 123456
+    command: [
+      "mysqld",
+      "--character-set-server=utf8mb4",
+      "--collation-server=utf8mb4_unicode_ci"
+    ]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-p123456"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - db_data:/var/lib/mysql
+    ports:
+      - "3306:3306"
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: prompt-backend
+    restart: unless-stopped
+    environment:
+      # 可在此直接覆盖，避免进入容器手工配置
+      DATABASE_URL: mysql+pymysql://prompt_user:123456@db:3306/prompt_optimizer
+      SECRET_KEY: 5XHheQITB6IWzMoMzR_o7bQ4YIMUEWfOARQVTYQwiyo
+      ENCRYPTION_KEY: _wUxUOIs0dlWcBWD_X2_p54LFJSMd_icREVtR0x4rGo=
+      ACCESS_TOKEN_EXPIRE_MINUTES: 30
+      ALGORITHM: HS256
+      # 如需使用主机 .env，可添加 env_file: ./backend/.env（可选）
+    # env_file:
+    #   - ./backend/.env
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+volumes:
+  db_data:
+

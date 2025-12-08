@@ -4,7 +4,7 @@ from typing import List, Optional
 from ..database import get_db
 from ..auth import get_current_user
 from ..models import User
-from ..schemas import TemplateResponse, TemplateCreate
+from ..schemas import TemplateResponse, TemplateCreate, TemplateUpdate
 import sys
 from pathlib import Path
 
@@ -60,4 +60,37 @@ def create_template(
     service = TemplateService(db)
     template = service.create_template(current_user, template_data.dict())
     return template
+
+@router.put("/{template_id}", response_model=TemplateResponse)
+def update_template(
+    template_id: int,
+    template_data: TemplateUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """更新模板（仅创建者）"""
+    service = TemplateService(db)
+    template = service.update_template(current_user, template_id, template_data.dict())
+    if not template:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="模板不存在或无权限修改"
+        )
+    return template
+
+@router.delete("/{template_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_template(
+    template_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """删除模板（仅创建者）"""
+    service = TemplateService(db)
+    ok = service.delete_template(current_user, template_id)
+    if not ok:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="模板不存在或无权限删除"
+        )
+    return None
 

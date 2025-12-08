@@ -13,53 +13,38 @@ def init_default_data():
         # 创建默认模板
         default_templates = [
             {
-                "name": "前端组件开发",
-                "category": "前端开发",
-                "description": "用于生成前端组件开发的提示词",
-                "content": {
-                    "structure": "组件名称、功能描述、技术要求、样式要求、交互要求",
-                    "example": "创建一个登录组件，包含用户名和密码输入框，支持表单验证"
-                },
-                "is_public": True
-            },
-            {
                 "name": "后端API设计",
                 "category": "后端开发",
-                "description": "用于生成后端API设计的提示词",
-                "content": {
-                    "structure": "API功能、请求方法、请求参数、响应格式、错误处理",
-                    "example": "设计一个用户注册API，包含邮箱验证和密码加密"
-                },
+                "description": "设计健壮的 REST/HTTP API",
+                "content": "业务背景、资源定义、端点和动词、请求参数校验、响应结构、鉴权与权限、错误码与错误信息、幂等性与重试、性能和分页、示例请求响应",
                 "is_public": True
             },
             {
-                "name": "数据分析",
-                "category": "数据分析",
-                "description": "用于生成数据分析任务的提示词",
-                "content": {
-                    "structure": "数据源、分析目标、分析方法、输出格式",
-                    "example": "分析销售数据，找出月度趋势和异常值"
-                },
+                "name": "数据库建模与DDL",
+                "category": "后端开发",
+                "description": "为业务场景设计数据库模型与建表语句",
+                "content": "业务实体及关系、字段清单（类型/约束/默认值）、主键与唯一键、索引与分区、外键与级联策略、时间与审计字段、示例DDL、容量与扩展考虑",
                 "is_public": True
             },
             {
-                "name": "内容创作",
-                "category": "内容创作",
-                "description": "用于生成内容创作的提示词",
-                "content": {
-                    "structure": "主题、目标受众、内容类型、风格要求、字数要求",
-                    "example": "写一篇关于AI技术的科普文章，面向普通读者，1000字左右"
-                },
+                "name": "前端组件与交互",
+                "category": "前端开发",
+                "description": "设计可复用的前端组件及交互细节",
+                "content": "组件职责与使用场景、输入属性与类型、输出事件、状态管理、交互流程与边界情况、无障碍与键盘交互、样式与主题、性能与懒加载、测试要点",
                 "is_public": True
             },
             {
-                "name": "代码优化",
-                "category": "代码优化",
-                "description": "用于生成代码优化的提示词",
-                "content": {
-                    "structure": "代码类型、优化目标、性能要求、代码规范",
-                    "example": "优化Python数据处理代码，提高执行效率，遵循PEP8规范"
-                },
+                "name": "单元测试与用例设计",
+                "category": "测试与质量",
+                "description": "为代码模块生成高覆盖的单元测试与用例说明",
+                "content": "被测功能与依赖、前置条件与输入组合、正常/异常/边界用例、Mock/Stub 策略、断言点、覆盖率目标、示例测试代码结构",
+                "is_public": True
+            },
+            {
+                "name": "性能优化与调优计划",
+                "category": "性能优化",
+                "description": "为现有系统制定性能优化方案",
+                "content": "当前瓶颈描述、指标目标、热点路径与数据量、优化策略（缓存/并发/批处理/索引/异步）、风险与回退、验证方案与基准测试设计、度量与监控",
                 "is_public": True
             }
         ]

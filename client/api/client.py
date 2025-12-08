@@ -140,6 +140,33 @@ class APIClient:
             return response.json()
         else:
             raise Exception("获取模板失败")
+
+    def create_template(self, template_data: Dict[str, Any]) -> Dict[str, Any]:
+        """创建模板"""
+        response = self._request("POST", "/api/templates", json=template_data)
+        if response.status_code == 201:
+            return response.json()
+        else:
+            error = response.json().get("detail", "创建模板失败")
+            raise Exception(error)
+
+    def update_template(self, template_id: int, template_data: Dict[str, Any]) -> Dict[str, Any]:
+        """更新模板（仅创建者）"""
+        response = self._request("PUT", f"/api/templates/{template_id}", json=template_data)
+        if response.status_code == 200:
+            return response.json()
+        else:
+            error = response.json().get("detail", "更新模板失败")
+            raise Exception(error)
+
+    def delete_template(self, template_id: int):
+        """删除模板（仅创建者）"""
+        response = self._request("DELETE", f"/api/templates/{template_id}")
+        if response.status_code == 204:
+            return True
+        else:
+            error = response.json().get("detail", "删除模板失败")
+            raise Exception(error)
     
     # 历史记录相关
     def get_histories(self, page: int = 1, page_size: int = 20, 

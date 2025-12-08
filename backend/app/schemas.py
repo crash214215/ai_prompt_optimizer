@@ -35,11 +35,18 @@ class TemplateBase(BaseModel):
     name: str
     category: Optional[str] = None
     description: Optional[str] = None
-    content: Dict[str, Any]
+    content: str  # 直接存储结构描述
     is_public: bool = False
 
 class TemplateCreate(TemplateBase):
     pass
+
+class TemplateUpdate(BaseModel):
+    name: Optional[str] = None
+    category: Optional[str] = None
+    description: Optional[str] = None
+    content: Optional[str] = None
+    is_public: Optional[bool] = None
 
 class TemplateResponse(TemplateBase):
     id: int

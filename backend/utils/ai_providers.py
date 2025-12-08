@@ -23,17 +23,26 @@ SYSTEM_PROMPT = """你是一个专业的提示词优化专家。你的任务是�
 
 
 def build_user_prompt(input_text: str, template_content: Optional[Dict[str, Any]] = None) -> str:
-    """构建用户提示词"""
+    """构建用户提示词，使用模板描述与结构"""
     if template_content:
-        return f"""模板信息：
-{template_content.get('description', '')}
+        # 兼容字符串形式的模板内容（直接作为结构描述）
+        if isinstance(template_content, str):
+            structure = template_content
+            desc = ""
+        else:
+            desc = template_content.get("description", "") if isinstance(template_content, dict) else ""
+            structure = template_content.get("structure") if isinstance(template_content, dict) else None
 
-用户需求：
-{input_text}
+        parts = []
+        if desc:
+            parts.append(f"模板描述：\n{desc}")
+        if structure:
+            parts.append(f"模板结构：\n{structure}")
+        parts.append(f"用户需求：\n{input_text}")
+        parts.append("请根据模板描述与结构，输出结构化、可执行的提示词。")
+        return "\n\n".join(parts)
 
-请根据模板格式优化用户需求，生成结构化的提示词。"""
-    else:
-        return f"""用户需求：
+    return f"""用户需求：
 {input_text}
 
 请优化这个需求，生成结构化的提示词。"""

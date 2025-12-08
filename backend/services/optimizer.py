@@ -30,7 +30,10 @@ class OptimizerService:
                 (Template.is_public == True) | (Template.created_by == user.id)
             ).first()
             if template:
-                template_content = template.content
+                template_content = {
+                    "description": template.description or "",
+                    "structure": template.content or ""
+                }
         
         # 如果没有指定模板，使用默认模板
         if not template_content:

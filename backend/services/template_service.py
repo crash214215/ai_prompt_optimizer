@@ -1,4 +1,5 @@
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import SQLAlchemyError
 from typing import List, Optional
 from app.models import Template, User
 
@@ -47,8 +48,50 @@ class TemplateService:
             is_public=template_data.get("is_public", False),
             created_by=user.id
         )
-        self.db.add(template)
-        self.db.commit()
-        self.db.refresh(template)
-        return template
+        try:
+            self.db.add(template)
+            self.db.commit()
+            self.db.refresh(template)
+            return template
+        except SQLAlchemyError:
+            self.db.rollback()
+            raise
+
+    def update_template(self, user: User, template_id: int, template_data: dict) -> Optional[Template]:
+        """更新模板（仅创建者可修改）"""
+        template = self.db.query(Template).filter(Template.id == template_id).first()
+        if not template:
+            return None
+
+        if template.created_by != user.id:
+            return None
+
+        for field in ["name", "category", "description", "content", "is_public"]:
+            if field in template_data and template_data[field] is not None:
+                setattr(template, field, template_data[field])
+
+        try:
+            self.db.commit()
+            self.db.refresh(template)
+            return template
+        except SQLAlchemyError:
+            self.db.rollback()
+            raise
+
+    def delete_template(self, user: User, template_id: int) -> bool:
+        """删除模板（仅创建者可删除）"""
+        template = self.db.query(Template).filter(Template.id == template_id).first()
+        if not template:
+            return False
+
+        if template.created_by != user.id:
+            return False
+
+        try:
+            self.db.delete(template)
+            self.db.commit()
+            return True
+        except SQLAlchemyError:
+            self.db.rollback()
+            raise
 

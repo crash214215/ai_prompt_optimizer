@@ -41,8 +41,10 @@ class MainWindow(QMainWindow):
         self.api_client = api_client
         self.templates = []
         self.model_configs = []
+        self.current_user = None
         self.current_theme = "light"
         self.is_admin = False  # 是否是管理员
+        self._threads = []  # 保存后台线程引用，避免被提前销毁
         self.init_ui()
         self.check_admin_status()
         self.load_data()
@@ -87,6 +89,9 @@ class MainWindow(QMainWindow):
         self.template_combo = QComboBox()
         self.template_combo.currentIndexChanged.connect(self.on_template_changed)
         template_layout.addWidget(self.template_combo)
+        manage_template_btn = QPushButton("管理模板")
+        manage_template_btn.clicked.connect(self.show_template_dialog)
+        template_layout.addWidget(manage_template_btn)
         template_group.setLayout(template_layout)
         left_layout.addWidget(template_group)
         
@@ -181,7 +186,9 @@ class MainWindow(QMainWindow):
     def check_admin_status(self):
         """检查用户是否是管理员"""
         try:
-            self.is_admin = self.api_client.is_admin()
+            user = self.api_client.get_current_user()
+            self.current_user = user
+            self.is_admin = user.get("role") == "admin"
             # 显示/隐藏管理员按钮
             self.config_btn.setVisible(self.is_admin)
         except Exception as e:
@@ -192,11 +199,7 @@ class MainWindow(QMainWindow):
         """加载数据"""
         try:
             # 加载模板
-            self.templates = self.api_client.get_templates()
-            self.template_combo.clear()
-            self.template_combo.addItem("无模板", None)
-            for template in self.templates:
-                self.template_combo.addItem(f"{template['name']} ({template['category']})", template['id'])
+            self.refresh_templates_only()
             
             # 加载模型配置（普通用户只能看到激活的）
             self.model_configs = self.api_client.get_model_configs()
@@ -216,6 +219,21 @@ class MainWindow(QMainWindow):
     def on_template_changed(self):
         """模板选择改变"""
         pass
+
+    def refresh_templates_only(self):
+        """仅刷新模板列表与下拉框"""
+        try:
+            QApplication.processEvents()
+            templates = self.api_client.get_templates()
+            QApplication.processEvents()
+            self.templates = templates
+            self.template_combo.clear()
+            self.template_combo.addItem("无模板", None)
+            for template in templates:
+                category = template.get('category') or "未分类"
+                self.template_combo.addItem(f"{template['name']} ({category})", template['id'])
+        except Exception as e:
+            QMessageBox.warning(self, "警告", f"刷新模板失败: {e}")
     
     def handle_optimize(self):
         """处理优化请求"""
@@ -352,6 +370,237 @@ class MainWindow(QMainWindow):
         dialog.setLayout(layout)
         dialog.exec_()
     
+    def show_template_dialog(self):
+        """模板管理（用户可自定义，仅能编辑/删除自己创建的模板）"""
+        # 确保拿到当前用户
+        if not self.current_user:
+            try:
+                self.current_user = self.api_client.get_current_user()
+            except Exception:
+                pass
+        current_user_id = self.current_user.get("id") if self.current_user else None
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("模板管理")
+        dialog.setMinimumSize(700, 520)
+        if self.current_theme == "dark":
+            dialog.setStyleSheet(DARK_STYLE)
+        else:
+            dialog.setStyleSheet(LIGHT_STYLE)
+
+        layout = QVBoxLayout()
+        dialog_changed = {"changed": False}  # 使用可变对象在闭包中标记是否有变更
+
+        # 加载提示标签
+        loading_label = QLabel("加载中...")
+        loading_label.setAlignment(Qt.AlignCenter)
+        if self.current_theme == "dark":
+            loading_label.setStyleSheet("color: #d4d4d4; padding: 10px; font-size: 12pt;")
+        else:
+            loading_label.setStyleSheet("color: #666666; padding: 10px; font-size: 12pt;")
+        loading_label.hide()
+        layout.addWidget(loading_label)
+
+        table = QTableWidget()
+        table.setColumnCount(4)
+        table.setHorizontalHeaderLabels(["名称", "分类", "公开", "操作"])
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.Fixed)
+        table.setColumnWidth(3, 200)
+        table.setSelectionBehavior(QTableWidget.SelectRows)
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.verticalHeader().setVisible(False)
+        table.verticalHeader().setDefaultSectionSize(50)
+        layout.addWidget(table)
+
+        class TemplateFetchThread(QThread):
+            success = pyqtSignal(list)
+            error = pyqtSignal(str)
+
+            def __init__(self, api_client, parent=None):
+                super().__init__(parent)
+                self.api_client = api_client
+
+            def run(self_inner):
+                try:
+                    data = self_inner.api_client.get_templates()
+                    self_inner.success.emit(data)
+                except Exception as e:
+                    self_inner.error.emit(str(e))
+
+        def open_form(existing=None):
+            form = QDialog(dialog)
+            form.setWindowTitle("编辑模板" if existing else "新建模板")
+            form.setMinimumWidth(500)
+            if self.current_theme == "dark":
+                form.setStyleSheet(DARK_STYLE)
+            else:
+                form.setStyleSheet(LIGHT_STYLE)
+
+            form_layout = QFormLayout()
+            name_edit = QLineEdit(existing["name"] if existing else "")
+            category_edit = QLineEdit(existing.get("category") or "" if existing else "")
+            desc_edit = QTextEdit(existing.get("description") or "" if existing else "")
+            content_edit = QTextEdit(existing.get("content") or "" if existing else "")
+            content_edit.setPlaceholderText("请输入模板的结构/要点，例如：需求描述、上下文、输出要求、约束条件")
+            content_edit.setMinimumHeight(120)
+            is_public_cb = QCheckBox("公开")
+            if existing:
+                is_public_cb.setChecked(existing.get("is_public", False))
+
+            form_layout.addRow("名称", name_edit)
+            form_layout.addRow("分类", category_edit)
+            form_layout.addRow("描述", desc_edit)
+            form_layout.addRow("结构/内容", content_edit)
+            form_layout.addRow(is_public_cb)
+
+            buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+
+            def save_template():
+                name = name_edit.text().strip()
+                content_value = content_edit.toPlainText().strip()
+                if not name:
+                    QMessageBox.warning(form, "警告", "名称不能为空")
+                    return
+                if not content_value:
+                    QMessageBox.warning(form, "警告", "结构/内容不能为空")
+                    return
+                payload = {
+                    "name": name,
+                    "category": category_edit.text().strip() or None,
+                    "description": desc_edit.toPlainText().strip() or None,
+                    "content": content_value,
+                    "is_public": is_public_cb.isChecked()
+                }
+                try:
+                    if existing:
+                        self.api_client.update_template(existing["id"], payload)
+                    else:
+                        self.api_client.create_template(payload)
+                    QMessageBox.information(form, "成功", "保存成功")
+                    dialog_changed["changed"] = True
+                    form.accept()
+                    refresh_list()
+                except Exception as e:
+                    QMessageBox.critical(form, "失败", str(e))
+
+            buttons.accepted.connect(save_template)
+            buttons.rejected.connect(form.reject)
+
+            form_layout.addWidget(buttons)
+            form.setLayout(form_layout)
+            form.exec_()
+
+        def refresh_list():
+            table.setEnabled(False)
+            table.hide()
+            loading_label.show()
+            QApplication.processEvents()
+
+            def on_success(templates):
+                self.templates = templates
+                table.setUpdatesEnabled(False)
+                table.setRowCount(0)
+                for idx, tpl in enumerate(templates):
+                    row = table.rowCount()
+                    table.insertRow(row)
+                    table.setItem(row, 0, QTableWidgetItem(tpl.get("name", "")))
+                    table.setItem(row, 1, QTableWidgetItem(tpl.get("category") or "未分类"))
+                    table.setItem(row, 2, QTableWidgetItem("是" if tpl.get("is_public") else "否"))
+
+                    can_edit = current_user_id is not None and tpl.get("created_by") == current_user_id
+                    btn_widget = QWidget()
+                    btn_layout = QHBoxLayout()
+                    btn_layout.setContentsMargins(0, 0, 0, 0)
+                    btn_layout.setSpacing(8)
+                    edit_btn = QPushButton("编辑")
+                    delete_btn = QPushButton("删除")
+                    edit_btn.setEnabled(can_edit)
+                    delete_btn.setEnabled(can_edit)
+                    edit_btn.setMinimumWidth(70)
+                    delete_btn.setMinimumWidth(70)
+                    btn_layout.addWidget(edit_btn)
+                    btn_layout.addWidget(delete_btn)
+                    btn_layout.addStretch()
+                    btn_widget.setLayout(btn_layout)
+                    table.setCellWidget(row, 3, btn_widget)
+
+                    def make_edit(tpl_ref):
+                        return lambda: open_form(tpl_ref)
+
+                    def make_delete(tpl_ref):
+                        def _delete():
+                            reply = QMessageBox.question(
+                                dialog,
+                                "确认删除",
+                                f"确定删除模板 {tpl_ref.get('name')} 吗？",
+                                QMessageBox.Yes | QMessageBox.No,
+                                QMessageBox.No
+                            )
+                            if reply == QMessageBox.Yes:
+                                try:
+                                    self.api_client.delete_template(tpl_ref["id"])
+                                    QMessageBox.information(dialog, "成功", "删除成功")
+                                    dialog_changed["changed"] = True
+                                    refresh_list()
+                                except Exception as e:
+                                    QMessageBox.critical(dialog, "失败", str(e))
+                        return _delete
+
+                    edit_btn.clicked.connect(make_edit(tpl))
+                    delete_btn.clicked.connect(make_delete(tpl))
+
+                    if (idx + 1) % 5 == 0:
+                        QApplication.processEvents()
+                table.setUpdatesEnabled(True)
+                loading_label.hide()
+                table.show()
+                table.setEnabled(True)
+
+            def on_error(msg):
+                loading_label.hide()
+                table.show()
+                table.setEnabled(True)
+                QApplication.processEvents()
+                QMessageBox.warning(dialog, "警告", f"加载模板失败: {msg}")
+
+            fetch_thread = TemplateFetchThread(self.api_client, dialog)
+            fetch_thread.success.connect(on_success)
+            fetch_thread.error.connect(on_error)
+            fetch_thread.finished.connect(fetch_thread.deleteLater)
+            # 持有引用，避免线程被回收导致崩溃
+            self._threads.append(fetch_thread)
+            def _cleanup():
+                if fetch_thread in self._threads:
+                    self._threads.remove(fetch_thread)
+            fetch_thread.finished.connect(_cleanup)
+            fetch_thread.start()
+
+        btn_layout = QHBoxLayout()
+        add_btn = QPushButton("新建模板")
+        add_btn.clicked.connect(lambda: open_form(None))
+        refresh_btn = QPushButton("刷新")
+        refresh_btn.clicked.connect(refresh_list)
+        close_btn = QPushButton("关闭")
+        close_btn.clicked.connect(dialog.accept)
+        btn_layout.addWidget(add_btn)
+        btn_layout.addWidget(refresh_btn)
+        btn_layout.addStretch()
+        btn_layout.addWidget(close_btn)
+        layout.addLayout(btn_layout)
+
+        dialog.setLayout(layout)
+        dialog.show()
+        QApplication.processEvents()
+        QTimer.singleShot(50, refresh_list)
+        dialog.exec_()
+        # 仅在数据有变更时刷新下拉，且异步避免阻塞
+        if dialog_changed["changed"]:
+            QTimer.singleShot(100, self.refresh_templates_only)
+    
     def show_config_dialog(self):
         """显示模型配置管理对话框（仅管理员）"""
         if not self.is_admin:
@@ -405,7 +654,22 @@ class MainWindow(QMainWindow):
         # 设置行高，确保按钮有足够空间显示文字
         table.verticalHeader().setDefaultSectionSize(55)
         
-        # 刷新列表
+        class ConfigFetchThread(QThread):
+            success = pyqtSignal(list)
+            error = pyqtSignal(str)
+
+            def __init__(self, api_client, parent=None):
+                super().__init__(parent)
+                self.api_client = api_client
+
+            def run(self):
+                try:
+                    configs = self.api_client.get_model_configs()
+                    self.success.emit(configs)
+                except Exception as e:
+                    self.error.emit(str(e))
+
+        # 刷新列表（异步线程，避免阻塞UI）
         def refresh_list():
             table.setRowCount(0)
             table.setEnabled(False)  # 禁用表格，显示加载状态
@@ -413,70 +677,77 @@ class MainWindow(QMainWindow):
             loading_label.show()  # 显示加载提示
             QApplication.processEvents()  # 保持UI响应
             
-            def load_and_populate():
-                try:
-                    configs = self.api_client.get_model_configs()
-                    QApplication.processEvents()  # 网络请求后保持UI响应
+            def on_success(configs):
+                loading_label.hide()  # 隐藏加载提示
+                table.show()  # 显示表格
+                table.setEnabled(True)
+                if not configs:
+                    return
+                
+                # 批量更新表格，减少UI刷新次数
+                table.setUpdatesEnabled(False)  # 禁用更新以提高性能
+                for config in configs:
+                    row = table.rowCount()
+                    table.insertRow(row)
+                    table.setItem(row, 0, QTableWidgetItem(str(config.get('id', ''))))
+                    table.setItem(row, 1, QTableWidgetItem(config.get('name', '')))
+                    table.setItem(row, 2, QTableWidgetItem(config.get('provider', '')))
+                    table.setItem(row, 3, QTableWidgetItem(config.get('model_name', 'N/A')))
+                    status = "激活" if config.get('is_active') else "禁用"
+                    table.setItem(row, 4, QTableWidgetItem(status))
                     
-                    loading_label.hide()  # 隐藏加载提示
-                    table.show()  # 显示表格
-                    table.setEnabled(True)
-                    if not configs:
-                        return
+                    # 操作按钮 - 自适应填满单元格
+                    btn_widget = QWidget()
+                    btn_layout = QHBoxLayout()
+                    btn_layout.setContentsMargins(3, 3, 3, 3)
+                    btn_layout.setSpacing(4)
+                    edit_btn = QPushButton("编辑")
+                    # 按钮自适应宽度，填满可用空间
+                    edit_btn.clicked.connect(lambda checked, c=config: self.show_edit_config_form(config_window, c, refresh_list))
+                    delete_btn = QPushButton("删除")
+                    # 按钮自适应宽度，填满可用空间
+                    delete_btn.clicked.connect(lambda checked, c=config: self.delete_config_confirm(config_window, c, refresh_list))
+                    btn_layout.addWidget(edit_btn, 1)  # 拉伸因子为1，平均分配空间
+                    btn_layout.addWidget(delete_btn, 1)  # 拉伸因子为1，平均分配空间
+                    btn_widget.setLayout(btn_layout)
+                    table.setCellWidget(row, 5, btn_widget)
                     
-                    # 批量更新表格，减少UI刷新次数
-                    table.setUpdatesEnabled(False)  # 禁用更新以提高性能
-                    for config in configs:
-                        row = table.rowCount()
-                        table.insertRow(row)
-                        table.setItem(row, 0, QTableWidgetItem(str(config['id'])))
-                        table.setItem(row, 1, QTableWidgetItem(config['name']))
-                        table.setItem(row, 2, QTableWidgetItem(config['provider']))
-                        table.setItem(row, 3, QTableWidgetItem(config.get('model_name', 'N/A')))
-                        status = "激活" if config.get('is_active') else "禁用"
-                        table.setItem(row, 4, QTableWidgetItem(status))
-                        
-                        # 操作按钮 - 自适应填满单元格
-                        btn_widget = QWidget()
-                        btn_layout = QHBoxLayout()
-                        btn_layout.setContentsMargins(3, 3, 3, 3)
-                        btn_layout.setSpacing(4)
-                        edit_btn = QPushButton("编辑")
-                        # 按钮自适应宽度，填满可用空间
-                        edit_btn.clicked.connect(lambda checked, c=config: self.show_edit_config_form(config_window, c, refresh_list))
-                        delete_btn = QPushButton("删除")
-                        # 按钮自适应宽度，填满可用空间
-                        delete_btn.clicked.connect(lambda checked, c=config: self.delete_config_confirm(config_window, c, refresh_list))
-                        btn_layout.addWidget(edit_btn, 1)  # 拉伸因子为1，平均分配空间
-                        btn_layout.addWidget(delete_btn, 1)  # 拉伸因子为1，平均分配空间
-                        btn_widget.setLayout(btn_layout)
-                        table.setCellWidget(row, 5, btn_widget)
-                        
-                        # 每处理5条记录，处理一次事件以保持响应
-                        if (row + 1) % 5 == 0:
-                            QApplication.processEvents()
-                    
-                    table.setUpdatesEnabled(True)  # 重新启用更新
-                    
-                    # 确保各列有合适的宽度
-                    table.resizeColumnsToContents()
-                    # 设置最小列宽
-                    if table.columnWidth(0) < 50:
-                        table.setColumnWidth(0, 50)   # ID列
-                    if table.columnWidth(2) < 80:
-                        table.setColumnWidth(2, 80)   # 提供者列
-                    if table.columnWidth(3) < 120:
-                        table.setColumnWidth(3, 120)  # 模型列
-                    if table.columnWidth(4) < 60:
-                        table.setColumnWidth(4, 60)   # 状态列
-                    # 强制设置操作列宽度，确保按钮文字完全显示
-                    table.setColumnWidth(5, 180)  # 操作列固定宽度（按钮自适应宽度+间距+边距）
-                except Exception as e:
-                    table.setEnabled(True)
-                    QMessageBox.warning(config_window, "错误", f"加载配置列表失败: {str(e)}")
-            
-            # 延迟执行网络请求，避免阻塞UI
-            QTimer.singleShot(10, load_and_populate)
+                    # 每处理5条记录，处理一次事件以保持响应
+                    if (row + 1) % 5 == 0:
+                        QApplication.processEvents()
+                
+                table.setUpdatesEnabled(True)  # 重新启用更新
+                
+                # 确保各列有合适的宽度
+                table.resizeColumnsToContents()
+                # 设置最小列宽
+                if table.columnWidth(0) < 50:
+                    table.setColumnWidth(0, 50)   # ID列
+                if table.columnWidth(2) < 80:
+                    table.setColumnWidth(2, 80)   # 提供者列
+                if table.columnWidth(3) < 120:
+                    table.setColumnWidth(3, 120)  # 模型列
+                if table.columnWidth(4) < 60:
+                    table.setColumnWidth(4, 60)   # 状态列
+                # 强制设置操作列宽度，确保按钮文字完全显示
+                table.setColumnWidth(5, 180)  # 操作列固定宽度（按钮自适应宽度+间距+边距）
+
+            def on_error(msg):
+                table.setEnabled(True)
+                loading_label.hide()
+                QMessageBox.warning(config_window, "错误", f"加载配置列表失败: {msg}")
+
+            fetch_thread = ConfigFetchThread(self.api_client, config_window)
+            fetch_thread.success.connect(on_success)
+            fetch_thread.error.connect(on_error)
+            fetch_thread.finished.connect(fetch_thread.deleteLater)
+            # 持有引用，避免线程被回收导致崩溃
+            self._threads.append(fetch_thread)
+            def _cleanup():
+                if fetch_thread in self._threads:
+                    self._threads.remove(fetch_thread)
+            fetch_thread.finished.connect(_cleanup)
+            fetch_thread.start()
         
         layout.addWidget(table)
         

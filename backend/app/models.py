@@ -39,7 +39,8 @@ class Template(Base):
     name = Column(String(100), nullable=False)
     category = Column(String(50), index=True)
     description = Column(Text, nullable=True)
-    content = Column(JSON, nullable=False)
+    # content 由原 JSON 改为 Text，存储结构描述字符串，避免 JSON 解析错误
+    content = Column(Text, nullable=False)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(TIMESTAMP, server_default=func.now())
     updated_at = Column(TIMESTAMP, server_default=func.now(), onupdate=func.now())
